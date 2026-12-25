@@ -1,0 +1,18 @@
+{
+  "source_health": {
+    "enabled": false,
+    "max_bytes_per_file_per_run": 4194304,
+    "files": {
+      "fortigate": "/data/syslog/fortigate/fgt-raw.log",
+      "watchguard": "/data/syslog/watchguard/watchguard.log",
+      "esxi": "/data/syslog/vmware/esxi.log",
+      "vcenter": "/data/syslog/vmware/vcenter.log"
+    },
+    "devices": {
+      "fortigate-example": {"file": "fortigate", "pattern": "devid=FGEXAMPLE000001", "silence_minutes": [60, 180]},
+      "watchguard-example": {"file": "watchguard", "pattern": "watchguard-example", "silence_minutes": [60, 180]},
+      "esxi-example": {"file": "esxi", "pattern": "esxi-example", "silence_minutes": [120, 360]},
+      "vcenter-example": {"file": "vcenter", "pattern": "vcenter-example", "silence_minutes": [120, 360]}
+    }
+  }
+}
