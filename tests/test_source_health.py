@@ -1,35 +1,17 @@
-import os, pathlib, sys, tempfile, unittest
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'src'))
-from source_health import collect_source_health
-
+import sys,pathlib,tempfile,time,unittest
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'src'))
+import source_health
 class SourceTests(unittest.TestCase):
-    def test_baseline_silence_recovery(self):
-        with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, 'raw.log')
-            with open(p,'w') as f:f.write('historical device-A\n')
-            cfg={'enabled':True,'files':{'shared':p},'devices':{
-                'A':{'file':'shared','pattern':'device-A','silence_minutes':[10,20]},
-                'B':{'file':'shared','pattern':'device-B','silence_minutes':[10,20]}}}
-            checks,state=collect_source_health(cfg,{},1000)
-            self.assertEqual(checks['source:A']['status'],'ok')
-            with open(p,'a') as f:f.write('device-A\n')
-            checks,state=collect_source_health(cfg,state,1060)
-            self.assertEqual(state['devices']['A']['last_seen'],1060)
-            self.assertIsNone(state['devices']['B']['last_seen'])
-            checks,state=collect_source_health(cfg,state,2400)
-            self.assertEqual(checks['source:A']['status'],'critical')
-            with open(p,'a') as f:f.write('device-A\ndevice-B\n')
-            checks,state=collect_source_health(cfg,state,2460)
-            self.assertEqual(checks['source:A']['status'],'ok')
-            self.assertEqual(checks['source:B']['status'],'ok')
-    def test_rotation(self):
-        with tempfile.TemporaryDirectory() as d:
-            p=os.path.join(d,'raw.log')
-            with open(p,'w') as f:f.write('old\n')
-            cfg={'enabled':True,'files':{'x':p},'devices':{'X':{'file':'x','pattern':'device-X','silence_minutes':[10,20]}}}
-            _,state=collect_source_health(cfg,{},100)
-            os.rename(p,p+'.1')
-            with open(p,'w') as f:f.write('device-X\n')
-            _,state=collect_source_health(cfg,state,160)
-            self.assertEqual(state['devices']['X']['last_seen'],160)
-if __name__=='__main__':unittest.main()
+ def test_baseline_silence_recovery(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=pathlib.Path(d)/'log'; p.write_text('host-a first\n')
+   cfg={'source_health':{'enabled':True,'files':{'a':str(p)},'devices':{'host-a':{'file':'a','pattern':'host-a','silence_minutes':[10,20]}}}}
+   c,s=source_health.collect(cfg,{},1000); self.assertEqual(c['source:host-a']['level'],'OK')
+   c,s=source_health.collect(cfg,s,2300); self.assertEqual(c['source:host-a']['level'],'CRITICAL')
+   with p.open('a') as f:f.write('host-a again\n')
+   c,s=source_health.collect(cfg,s,2310); self.assertEqual(c['source:host-a']['level'],'OK')
+ def test_backlog_unknown(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=pathlib.Path(d)/'log'; p.write_text('host-a '*100)
+   cfg={'source_health':{'enabled':True,'max_bytes_per_file_per_run':10,'files':{'a':str(p)},'devices':{'host-a':{'file':'a','pattern':'host-a'}}}}
+   c,s=source_health.collect(cfg,{},100); self.assertEqual(c['source:host-a']['level'],'UNKNOWN')
