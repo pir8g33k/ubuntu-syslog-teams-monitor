@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily syslog collector Teams health summary
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=/etc/syslog-teams-monitor/teams.env
+ExecStart=/usr/local/lib/syslog-teams-monitor/monitor.py --mode summary
+StateDirectory=syslog-teams-monitor
+NoNewPrivileges=true
