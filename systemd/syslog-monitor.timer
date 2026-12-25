@@ -1,9 +1,8 @@
 [Unit]
-Description=Syslog monitoring every five minutes
+Description=Syslog collector five minute checks
 [Timer]
 OnBootSec=2min
 OnUnitInactiveSec=5min
 Persistent=true
-Unit=syslog-monitor.service
 [Install]
 WantedBy=timers.target

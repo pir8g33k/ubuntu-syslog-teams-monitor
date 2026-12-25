@@ -1,8 +1,7 @@
 [Unit]
-Description=Daily Teams syslog health summary at 08:00 Hong Kong time
+Description=Syslog collector 08:00 HKT daily summary
 [Timer]
 OnCalendar=*-*-* 08:00:00 Asia/Hong_Kong
 Persistent=true
-Unit=syslog-summary.service
 [Install]
 WantedBy=timers.target

@@ -1,76 +1,44 @@
-"""Incremental per-device health checks of local syslog archives; read-only."""
-import os
-import re
+"""Incremental per-device archive monitor. No external dependencies."""
+import os, re
 
-
-def collect_source_health(config, previous, now):
-    if not config.get('enabled', False):
-        return {}, previous
-    limit = int(config.get('max_bytes_per_file_per_run', 4194304))
-    if not 4096 <= limit <= 67108864:
-        raise ValueError('scan limit must be 4096..67108864 bytes')
-    files, devices = config.get('files', {}), config.get('devices', {})
-    old_files, old_devices = previous.get('files', {}), previous.get('devices', {})
-    new_files, new_devices, checks = {}, {}, {}
-    matched, incomplete, unreadable = set(), set(), set()
-    patterns = {}
-    for name, item in devices.items():
-        if not item.get('enabled', True):
-            continue
-        if item['file'] not in files:
-            raise ValueError(f'{name}: unknown archive alias')
-        patterns[name] = re.compile(item['pattern'], re.IGNORECASE)
-    for alias, path in files.items():
-        names = [n for n in patterns if devices[n]['file'] == alias]
-        if not names:
-            continue
+def collect(cfg, state, now):
+    checks = {}; section = cfg.get('source_health', {})
+    if not section.get('enabled', False): return checks, state
+    offsets = state.setdefault('files', {}); last = state.setdefault('last_seen', {})
+    cap = int(section.get('max_bytes_per_file_per_run', 4194304)); seen = {}; incomplete = set()
+    for name, path in section.get('files', {}).items():
         try:
-            st = os.stat(path)
-            if not os.path.isfile(path):
-                raise OSError('not a regular file')
-            identity = [st.st_dev, st.st_ino]
-            old = old_files.get(alias)
-            if old is None:
-                new_files[alias] = {'identity': identity, 'offset': st.st_size}
-                continue  # baseline at EOF; historical data is not new traffic
-            start = int(old['offset'])
-            if old['identity'] != identity or st.st_size < start:
-                start = 0  # rotation/truncation
-            pending = st.st_size - start
-            if pending > limit:
-                incomplete.update(names)
-                start = st.st_size - limit
+            st = os.stat(path); old = offsets.get(name, {}); pos = old.get('offset', 0)
+            if old.get('inode') != st.st_ino or st.st_size < pos: pos = 0
+            if st.st_size - pos > cap:
+                incomplete.add(name)
+                # Do not declare sources silent when a scan cannot keep up.
+                offsets[name] = {'inode': st.st_ino, 'offset': pos}
+                continue
             with open(path, 'rb') as f:
-                f.seek(start)
-                chunk = f.read(limit)
-                end = f.tell()
-            new_files[alias] = {'identity': identity, 'offset': end}
-            if pending > limit and start > 0:
-                chunk = chunk.partition(b'\n')[2]
-            for line in chunk.splitlines():
-                text = line.decode('utf-8', errors='replace')
-                for name in names:
-                    if name not in matched and patterns[name].search(text):
-                        matched.add(name)
-        except OSError:
-            unreadable.update(names)
-            if alias in old_files:
-                new_files[alias] = old_files[alias]
-    for name, item in devices.items():
-        if name not in patterns:
+                f.seek(pos); blob = f.read(cap); end = f.tell()
+            # Consume only complete lines, keeping partial line for next run.
+            cut = blob.rfind(b'\n')
+            if cut >= 0:
+                text = blob[:cut+1].decode('utf-8', 'replace'); end = pos + cut + 1
+            else: text = ''; end = pos
+            seen[name] = text
+            offsets[name] = {'inode': st.st_ino, 'offset': end}
+        except (OSError, ValueError):
+            incomplete.add(name)
+    for device, spec in section.get('devices', {}).items():
+        if not spec.get('enabled', True): continue
+        filekey = spec.get('file'); key = 'source:' + device
+        if filekey in incomplete or filekey not in seen:
+            checks[key] = {'level':'UNKNOWN','detail':'Archive unreadable or scan backlog; silence cannot be determined'}
             continue
-        old = old_devices.get(name, {})
-        since = old.get('monitoring_since', now)
-        seen = now if name in matched else old.get('last_seen')
-        new_devices[name] = {'monitoring_since': since, 'last_seen': seen}
-        if name in unreadable:
-            status, message = 'critical', 'archive unavailable'
-        elif name in incomplete:
-            status, message = 'warning', 'scan limit exceeded; absence cannot be established'
-        else:
-            minutes = max(0, (now - (seen if seen is not None else since)) / 60)
-            warn, critical = item['silence_minutes']
-            status = 'critical' if minutes >= critical else 'warning' if minutes >= warn else 'ok'
-            message = f'no newly observed matching logs for {minutes:.0f} minutes'
-        checks['source:' + name] = {'status': status, 'message': f'{name}: {message}'}
-    return checks, {'files': new_files, 'devices': new_devices}
+        try: match = re.search(spec['pattern'], seen[filekey], re.MULTILINE) is not None
+        except (re.error, KeyError):
+            checks[key] = {'level':'UNKNOWN','detail':'Invalid or missing device regex'}; continue
+        if match: last[device] = now
+        if device not in last:
+            checks[key] = {'level':'UNKNOWN','detail':'No baseline observed yet'}; continue
+        age = (now - last[device])/60
+        warn, crit = spec.get('silence_minutes', [60,180]); level = 'CRITICAL' if age >= crit else 'WARNING' if age >= warn else 'OK'
+        checks[key] = {'level':level,'detail':f'Last observed {age:.1f} minutes ago'}
+    return checks, state
