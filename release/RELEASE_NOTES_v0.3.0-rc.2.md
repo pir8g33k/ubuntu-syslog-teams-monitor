@@ -2,7 +2,7 @@
 
 ## Summary
 
-Hardening update to the consolidated Ubuntu Syslog Teams Monitor.
+Hardening update to the consolidated Ubuntu Syslog Teams Monitor. Subsequent deployment validation has demonstrated the monitor and Teams Workflow integration on Ubuntu 24.04.4 LTS; this does not change the code associated with the release tag.
 
 ## Improvements
 
@@ -17,7 +17,19 @@ Hardening update to the consolidated Ubuntu Syslog Teams Monitor.
 
 - GitHub Actions passed on Ubuntu.
 - Nine automated tests are included in the current suite.
-- Production Ubuntu deployment and Teams Workflows delivery remain unverified.
+- Ubuntu 24.04.4 LTS monitoring deployment and five-minute timer execution were demonstrated.
+- Teams Workflow connectivity, application-generated test card, and manually triggered daily summary delivery were demonstrated.
+- Queue monitoring was checked against `/data/rsyslog-queue`: approximately 2.4 MiB in four files, displayed as `0.00 GiB` after rounding. Monitoring thresholds were 5/10 GiB size and 1/3 GiB/h growth.
+- The deployed Teams secret file was confirmed as `600 root:root`.
+
+### Outstanding validation
+
+- Naturally scheduled 08:00 HKT daily summary delivery.
+- WARNING, CRITICAL and RECOVERY transition tests.
+- Teams Workflow failure-handling test.
+- System clock synchronization (`System clock synchronized: no` was observed).
+- Revocation of the previously exposed webhook URL.
+- Sustained production acceptance testing.
 
 ## Known limitations
 
@@ -29,4 +41,4 @@ Hardening update to the consolidated Ubuntu Syslog Teams Monitor.
 
 ## Release status
 
-Prerelease only. Production validation remains required.
+**Prerelease only.** Ubuntu deployment and Teams Workflow delivery have been demonstrated, but full production validation remains required.
