@@ -3,3 +3,5 @@ __pycache__/
 *.env
 state.json
 config.json
+# Internal customer documentation - never publish
+/clients/
