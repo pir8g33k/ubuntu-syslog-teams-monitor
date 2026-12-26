@@ -10,10 +10,9 @@ def collect(cfg, state, now):
         try:
             st = os.stat(path); old = offsets.get(name, {}); pos = old.get('offset', 0)
             if old.get('inode') != st.st_ino or st.st_size < pos: pos = 0
-            if st.st_size - pos > cap:
+            backlogged = st.st_size - pos > cap
+            if cap <= 0:
                 incomplete.add(name)
-                # Do not declare sources silent when a scan cannot keep up.
-                offsets[name] = {'inode': st.st_ino, 'offset': pos}
                 continue
             with open(path, 'rb') as f:
                 f.seek(pos); blob = f.read(cap); end = f.tell()
@@ -24,18 +23,23 @@ def collect(cfg, state, now):
             else: text = ''; end = pos
             seen[name] = text
             offsets[name] = {'inode': st.st_ino, 'offset': end}
+            if backlogged or end < st.st_size:
+                incomplete.add(name)
         except (OSError, ValueError):
             incomplete.add(name)
     for device, spec in section.get('devices', {}).items():
         if not spec.get('enabled', True): continue
         filekey = spec.get('file'); key = 'source:' + device
-        if filekey in incomplete or filekey not in seen:
+        if filekey not in seen:
             checks[key] = {'level':'UNKNOWN','detail':'Archive unreadable or scan backlog; silence cannot be determined'}
             continue
         try: match = re.search(spec['pattern'], seen[filekey], re.MULTILINE) is not None
         except (re.error, KeyError):
             checks[key] = {'level':'UNKNOWN','detail':'Invalid or missing device regex'}; continue
         if match: last[device] = now
+        if filekey in incomplete:
+            checks[key] = {'level':'UNKNOWN','detail':'Archive scan backlog; processing incrementally'}
+            continue
         if device not in last:
             checks[key] = {'level':'UNKNOWN','detail':'No baseline observed yet'}; continue
         age = (now - last[device])/60

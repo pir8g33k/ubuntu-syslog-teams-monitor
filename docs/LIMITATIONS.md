@@ -11,3 +11,7 @@
 - Teams Workflows payload acceptance depends on the actual workflow configuration.
 - Daily summary is a snapshot, not a 24-hour aggregation.
 - Production deployment and Teams delivery are untested.
+
+- Source timestamps represent local observation time, not original device event time.
+- Teams delivery is not durable: a process crash or repeated webhook failure can still lose notifications; delivery retries require operational validation.
+- Source scanning reports UNKNOWN while catching up; tune the cap to exceed sustained log growth.

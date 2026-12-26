@@ -4,9 +4,23 @@ import argparse, datetime as dt, json, os, pathlib, shutil, socket, subprocess, 
 from zoneinfo import ZoneInfo
 from source_health import collect as source_collect
 ROOT = pathlib.Path('/etc/syslog-teams-monitor'); STATE = pathlib.Path('/var/lib/syslog-teams-monitor/state.json')
+
+
 def read_json(path, default):
-    try: return json.loads(pathlib.Path(path).read_text())
-    except (OSError, ValueError): return default
+    try:
+        return json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError):
+        return default
+
+def load_config(path):
+    try:
+        cfg = json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f'Cannot load configuration {path}: {exc}') from exc
+    if not isinstance(cfg, dict) or not isinstance(cfg.get('disks'), dict) or not cfg['disks']:
+        raise RuntimeError('Configuration must contain a nonempty disks object')
+    return cfg
+
 def grade(value, bounds):
     return 'CRITICAL' if value >= bounds[1] else 'WARNING' if value >= bounds[0] else 'OK'
 def check(cfg, state, now):
@@ -38,16 +52,26 @@ def check(cfg, state, now):
     try:
         load=os.getloadavg()[0]; cpus=os.cpu_count() or 1; pct=100*load/cpus
         checks['cpu_load']={'level':grade(pct,thresholds.get('cpu',[85,95])),'detail':f'1-minute load / cores {pct:.1f}% (not CPU utilization)'}
-    except OSError: checks['cpu_load']={'level':'UNKNOWN','detail':'Load unavailable'}
+    except (OSError, AttributeError): checks['cpu_load']={'level':'UNKNOWN','detail':'Load unavailable'}
     for name,enabled in cfg.get('services',{}).items():
         if enabled:
-            p=subprocess.run(['systemctl','is-active',name],capture_output=True,text=True,timeout=10)
-            checks['service:'+name]={'level':'OK' if p.returncode==0 else 'CRITICAL','detail':p.stdout.strip() or p.stderr.strip()}
+            try:
+                p=subprocess.run(['systemctl','is-active',name],capture_output=True,text=True,timeout=10)
+                checks['service:'+name]={'level':'OK' if p.returncode==0 else 'CRITICAL','detail':p.stdout.strip() or p.stderr.strip()}
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                checks['service:'+name]={'level':'UNKNOWN','detail':f'Service status unavailable: {exc}'}
     q=cfg.get('queue',{})
     if q.get('enabled'):
         path=q.get('path','/var/spool/rsyslog')
         try:
-            total=sum(os.path.getsize(os.path.join(root,f)) for root,_,files in os.walk(path) for f in files)
+            if not os.path.isdir(path):
+                raise FileNotFoundError(f'Queue directory missing: {path}')
+            total=0
+            def walk_error(exc):
+                raise exc
+            for root, dirs, files in os.walk(path, onerror=walk_error):
+                for filename in files:
+                    total += os.path.getsize(os.path.join(root,filename))
             size=total/1024**3; checks['queue']={'level':grade(size,q.get('size_gib',[5,10])),'detail':f'{size:.2f} GiB'}
             prev=state.get('queue_sample'); state['queue_sample']=[now,size]
             if prev and now>prev[0]:
@@ -90,7 +114,7 @@ def send(payload):
 
 def main():
     p=argparse.ArgumentParser(); p.add_argument('--dry-run',action='store_true'); p.add_argument('--test-teams',action='store_true'); p.add_argument('--summary',action='store_true'); p.add_argument('--config',default=str(ROOT/'config.json')); p.add_argument('--state',default=str(STATE)); a=p.parse_args()
-    cfg=read_json(a.config,{}); now=time.time(); old=read_json(a.state,{})
+    cfg=load_config(a.config); now=time.time(); old=read_json(a.state,{})
     checks,metrics,state=check(cfg,old,now)
     previous=old.get('levels',{}); current={k:v['level'] for k,v in checks.items()}
     if a.summary:
@@ -103,7 +127,16 @@ def main():
         payload=card('Syslog Monitor State Changes',changed,cfg,now) if changed else None
     if a.dry_run:
         print(json.dumps({'checks':checks,'notification':payload},indent=2)); return
-    if payload: send(payload)
+    if payload:
+        try:
+            send(payload)
+        except Exception as exc:
+            # Preserve the previous alert levels so a later run retries the notification.
+            # Still persist scan offsets and timestamps to avoid rescanning archives.
+            if not a.test_teams:
+                target=pathlib.Path(a.state); target.parent.mkdir(parents=True,exist_ok=True)
+                temp=target.with_suffix('.tmp'); temp.write_text(json.dumps(state,indent=2)); os.replace(temp,target)
+            raise RuntimeError(f'Teams delivery failed: {exc}') from exc
     if not a.test_teams:
         state['levels']={**previous,**{k:v for k,v in current.items() if v!='UNKNOWN'}}
         target=pathlib.Path(a.state); target.parent.mkdir(parents=True,exist_ok=True)

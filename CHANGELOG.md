@@ -19,3 +19,10 @@
 - Daily Teams health summary.
 - Consolidated GitHub layout and documentation.
 - Per-device source-health update committed in `3c17c79` but not integrated into `monitor.py` at that point.
+
+## v0.3.0-rc.2 candidate (unreleased)
+- Fail closed on missing or invalid configuration.
+- Distinguish missing queue directories and service-check timeouts.
+- Advance bounded source scans across multiple runs while reporting UNKNOWN during backlog.
+- Persist scan progress when Teams delivery fails, without acknowledging undelivered alerts.
+- Add regression tests for these scenarios.

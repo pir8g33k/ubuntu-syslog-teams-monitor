@@ -7,3 +7,6 @@ The original GitHub commit `3c17c79` is the known user-reported baseline contain
 - Copy values from your existing JSON rather than replacing verified customer paths with examples.
 - `source_health.enabled` defaults to false; device identifiers must be unique in each archive.
 - Only tag `v0.2.0` after diff review, Linux tests and Teams validation.
+
+## Current release line
+The existing v0.2.0 tag is historical. Do not recreate or move it. The published v0.3.0-rc.1 is a prerelease; apply rc.2 hardening on a feature branch and validate before tagging.
